@@ -11,14 +11,11 @@ from homeassistant.components.bluetooth import (
     BluetoothScanningMode,
     BluetoothServiceInfoBleak,
     async_advertisement_restored,
+    async_register_event_driven,
 )
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import (
-    device_registry as dr,
-    entity_registry as er,
-    issue_registry as ir,
-)
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceRegistry
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.hass_dict import HassKey
@@ -130,9 +127,6 @@ def process_service_info(
             entry,
             data=entry.data | {CONF_SLEEPY_DEVICE: data.sleepy_device},
         )
-    if update.binary_entity_values:
-        coordinator.has_binary_sensors = True
-    coordinator.async_set_event_driven(coordinator.event_driven)
     last_processed = coordinator.last_processed
     # A packet replayed at start isn't a new event if it was restored from
     # before the start or already processed, unlike one heard since
@@ -252,12 +246,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> No
         update_method=partial(process_service_info, hass, entry, device_registry),
         device_data=data,
         discovered_event_classes=event_classes,
-        has_binary_sensors=any(
-            entity.domain == Platform.BINARY_SENSOR
-            for entity in er.async_entries_for_config_entry(
-                er.async_get(hass), entry.entry_id
-            )
-        ),
         connectable=False,
         entry=entry,
         last_processed=hass.data.setdefault(LAST_PROCESSED, {}),
@@ -266,8 +254,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BTHomeConfigEntry) -> No
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # Registered before the start, so the replayed advertisement is the newest
-    coordinator.async_set_event_driven(coordinator.event_driven)
-    entry.async_on_unload(partial(coordinator.async_set_event_driven, False))
+    entry.async_on_unload(async_register_event_driven(hass, address))
     # only start after all platforms have had a chance to subscribe
     entry.async_on_unload(coordinator.async_start())
 
